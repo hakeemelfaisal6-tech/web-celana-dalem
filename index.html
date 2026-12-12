@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DALEMAN.ID — Pusat Celana Dalam</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -150,7 +151,7 @@
             <span class="text-sm font-bold tracking-wide uppercase">Mode Admin Aktif</span>
           </div>
           <p class="text-xs text-slate-300 mt-1">
-            Tambah, edit, atau hapus produk langsung dari sini. Semua perubahan tersimpan otomatis di browser kamu.
+            Tambah, edit, atau hapus produk langsung dari sini. Semua perubahan otomatis tersimpan online untuk semua pengunjung.
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -218,7 +219,7 @@
         <span>Katalog Produk Resmi</span>
       </div>
       <div>
-        Data produk tersimpan lokal di perangkat. Gunakan fitur <strong>Backup Data (JSON)</strong> di Mode Admin untuk memindahkan data.
+        Katalog tersinkronisasi online secara otomatis.
       </div>
     </div>
   </footer>
@@ -479,14 +480,18 @@
   <!-- ==================== TOAST NOTIFICATION ==================== -->
   <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-  <!-- ==================== JAVASCRIPT ==================== -->
+  <!-- ==================== JAVASCRIPT (SUPABASE) ==================== -->
   <script>
     (() => {
-      const STORAGE_PRODUCTS_KEY = 'daleman_products_v1';
-      const STORAGE_SETTINGS_KEY = 'daleman_settings_v1';
+      // ================== KONFIGURASI SUPABASE ==================
+      const SUPABASE_URL = 'https://mekbgigcycbzhwwynwuo.supabase.co';
+      const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1la2JnaWdjeWNiemh3d3lud3VvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwODYwMzAsImV4cCI6MjExMjY2MjAzMH0.RUg1af2mDPE53GKOaAp119BPgUcFjsk6fX_-LikuiMY';
+      // ==========================================================
+
+      const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
       const CATEGORIES = ['Semua', 'Pria', 'Wanita', 'Anak', 'Boxer', 'Paket Grosir'];
 
-      // Helper: Buat ilustrasi katalog minimalis berbasis SVG (dijamin selalu tajam & tidak pernah rusak)
+      // Helper: Buat ilustrasi katalog minimalis berbasis SVG
       function makeCatalogSvg(type, accentColor, bgTint, labelText) {
         let shape = '';
         if (type === 'boxer') {
@@ -508,7 +513,6 @@
             <rect x="143" y="224" width="114" height="26" rx="6" fill="${accentColor}"/>
           `;
         } else {
-          // Brief klasik pria / wanita / anak
           shape = `
             <rect x="115" y="140" width="170" height="24" rx="4" fill="#0f172a"/>
             <path d="M115 164 L285 164 L285 196 C252 214 226 245 218 286 L182 286 C174 245 148 214 115 196 Z" fill="${accentColor}" stroke="#0f172a" stroke-width="4" stroke-linejoin="round"/>
@@ -527,7 +531,6 @@
         return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
       }
 
-      // Data Awal (6 Produk Realistis)
       function getSeedProducts() {
         const now = Date.now();
         return [
@@ -635,9 +638,69 @@
         };
       }
 
+      // Konversi format JS <-> Supabase SQL
+      function toDbProduct(p) {
+        return {
+          id: p.id,
+          name: p.name,
+          category: p.category,
+          image: p.image || '',
+          original_price: Number(p.originalPrice) || 0,
+          price: Number(p.price) || 0,
+          sizes: Array.isArray(p.sizes) && p.sizes.length ? p.sizes : ['All Size'],
+          material: p.material || '',
+          description: p.description || '',
+          min_qty: Math.max(1, Number(p.minQty) || 1),
+          badge: p.badge || '',
+          checkout_url: p.checkoutUrl || '',
+          created_at: Number(p.createdAt) || Date.now()
+        };
+      }
+
+      function fromDbProduct(row) {
+        return {
+          id: row.id,
+          name: row.name,
+          category: row.category,
+          image: row.image || '',
+          originalPrice: Number(row.original_price) || 0,
+          price: Number(row.price) || 0,
+          sizes: Array.isArray(row.sizes) ? row.sizes : ['All Size'],
+          material: row.material || '',
+          description: row.description || '',
+          minQty: Math.max(1, Number(row.min_qty) || 1),
+          badge: row.badge || '',
+          checkoutUrl: row.checkout_url || '',
+          createdAt: Number(row.created_at) || Date.now()
+        };
+      }
+
+      function toDbSettings(s) {
+        return {
+          id: 1,
+          store_name: s.storeName,
+          hero_title: s.heroTitle,
+          hero_subtitle: s.heroSubtitle,
+          whatsapp: s.whatsapp,
+          admin_pin: s.adminPin,
+          require_pin: Boolean(s.requirePin)
+        };
+      }
+
+      function fromDbSettings(row) {
+        return {
+          storeName: row.store_name,
+          heroTitle: row.hero_title,
+          heroSubtitle: row.hero_subtitle,
+          whatsapp: row.whatsapp,
+          adminPin: row.admin_pin,
+          requirePin: Boolean(row.require_pin)
+        };
+      }
+
       // State Aplikasi
-      let products = loadProducts();
-      let settings = loadSettings();
+      let products = [];
+      let settings = getDefaultSettings();
       let isAdmin = false;
       let activeCategory = 'Semua';
       let searchQuery = '';
@@ -646,39 +709,6 @@
       let selectedSize = '';
       let uploadedImageDataUrl = '';
       let confirmCallback = null;
-
-      function loadProducts() {
-        try {
-          const raw = localStorage.getItem(STORAGE_PRODUCTS_KEY);
-          if (!raw) return getSeedProducts();
-          const parsed = JSON.parse(raw);
-          return Array.isArray(parsed) ? parsed : getSeedProducts();
-        } catch (e) {
-          return getSeedProducts();
-        }
-      }
-
-      function saveProducts() {
-        try {
-          localStorage.setItem(STORAGE_PRODUCTS_KEY, JSON.stringify(products));
-        } catch (e) {
-          showToast('Penyimpanan penuh! Coba gunakan foto lebih kecil atau hapus produk lama.', 'error');
-        }
-      }
-
-      function loadSettings() {
-        try {
-          const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
-          if (!raw) return getDefaultSettings();
-          return { ...getDefaultSettings(), ...JSON.parse(raw) };
-        } catch (e) {
-          return getDefaultSettings();
-        }
-      }
-
-      function saveSettings() {
-        localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(settings));
-      }
 
       function formatRupiah(num) {
         const val = Number(num) || 0;
@@ -719,7 +749,63 @@
         setTimeout(() => {
           toast.classList.add('opacity-0', 'translate-y-2');
           setTimeout(() => toast.remove(), 300);
-        }, 2800);
+        }, 3000);
+      }
+
+      // ==================== LOAD DATA DARI SUPABASE ====================
+      async function initApp() {
+        applySettingsToUI();
+        renderCategories();
+
+        const grid = document.getElementById('productGrid');
+        grid.innerHTML = `<div class="col-span-full text-center py-12 text-sm text-slate-500">Memuat katalog produk...</div>`;
+
+        try {
+          // 1. Ambil pengaturan toko
+          const { data: setRow, error: setErr } = await db
+            .from('store_settings')
+            .select('*')
+            .eq('id', 1)
+            .maybeSingle();
+
+          if (setErr) throw setErr;
+
+          let isFirstSetup = false;
+          if (setRow) {
+            settings = { ...getDefaultSettings(), ...fromDbSettings(setRow) };
+          } else {
+            isFirstSetup = true;
+            await db.from('store_settings').upsert(toDbSettings(settings));
+          }
+          applySettingsToUI();
+
+          // 2. Ambil daftar produk
+          const { data: prodRows, error: prodErr } = await db
+            .from('products')
+            .select('*')
+            .order('created_at', { ascending: false });
+
+          if (prodErr) throw prodErr;
+
+          if (prodRows && prodRows.length > 0) {
+            products = prodRows.map(fromDbProduct);
+          } else if (isFirstSetup) {
+            // Isi 6 produk contoh otomatis saat pertama kali setup
+            const seed = getSeedProducts();
+            const { error: seedErr } = await db.from('products').insert(seed.map(toDbProduct));
+            if (seedErr) throw seedErr;
+            products = seed;
+          } else {
+            products = [];
+          }
+
+          renderProducts();
+        } catch (err) {
+          console.error('Supabase error:', err);
+          products = getSeedProducts();
+          renderProducts();
+          showToast('Gagal terhubung ke Supabase. Pastikan tabel SQL sudah dijalankan.', 'error');
+        }
       }
 
       // Render Pengaturan Toko ke UI
@@ -751,7 +837,6 @@
         });
       }
 
-      // Filter & Sort Produk
       function getFilteredProducts() {
         const q = searchQuery.trim().toLowerCase();
         let list = products.filter((p) => {
@@ -774,7 +859,6 @@
         return list;
       }
 
-      // Render Grid Produk
       function renderProducts() {
         const grid = document.getElementById('productGrid');
         const empty = document.getElementById('emptyState');
@@ -856,7 +940,6 @@
           `;
         }).join('');
 
-        // Bind events kartu
         grid.querySelectorAll('[data-open-detail]').forEach((el) => {
           el.addEventListener('click', () => openDetailModal(el.dataset.openDetail));
         });
@@ -906,12 +989,10 @@
 
         document.getElementById('detailDesc').textContent = p.description || 'Produk celana dalam berkualitas, nyaman dipakai harian.';
 
-        // Ukuran
         const sizes = (p.sizes && p.sizes.length) ? p.sizes : ['All Size'];
         selectedSize = sizes[0];
         renderDetailSizes(sizes);
 
-        // Qty & Min Qty
         const minQty = Math.max(1, Number(p.minQty) || 1);
         const qtyInput = document.getElementById('detailQtyInput');
         qtyInput.min = minQty;
@@ -922,7 +1003,6 @@
 
         updateDetailSubtotal();
 
-        // Checkout Link
         const linkBtn = document.getElementById('btnOrderLink');
         if (p.checkoutUrl && p.checkoutUrl.trim()) {
           linkBtn.href = p.checkoutUrl.trim();
@@ -1023,7 +1103,7 @@
         document.getElementById('pinModal').classList.add('hidden');
       });
 
-      // ==================== TAMBAH / EDIT PRODUK ====================
+      // ==================== TAMBAH / EDIT PRODUK (SUPABASE) ====================
       function setPreviewImage(src) {
         const preview = document.getElementById('prodImgPreview');
         const placeholder = document.getElementById('prodImgPlaceholder');
@@ -1082,7 +1162,6 @@
         document.getElementById('productModal').classList.add('hidden');
       }
 
-      // Kompres gambar via HTML5 Canvas (~500px JPEG) agar hemat localStorage
       document.getElementById('prodImgFile').addEventListener('change', (e) => {
         const file = e.target.files[0];
         if (!file) return;
@@ -1134,8 +1213,9 @@
         setPreviewImage('');
       });
 
-      document.getElementById('productForm').addEventListener('submit', (e) => {
+      document.getElementById('productForm').addEventListener('submit', async (e) => {
         e.preventDefault();
+
         const id = document.getElementById('prodId').value.trim();
         const name = document.getElementById('prodName').value.trim();
         const category = document.getElementById('prodCategory').value;
@@ -1158,33 +1238,41 @@
           category.toUpperCase()
         );
 
-        if (id) {
-          const idx = products.findIndex((x) => x.id === id);
-          if (idx !== -1) {
-            products[idx] = {
-              ...products[idx],
+        try {
+          if (id) {
+            const idx = products.findIndex((x) => x.id === id);
+            const updated = {
+              ...(idx !== -1 ? products[idx] : { id, createdAt: Date.now() }),
               name, category, badge, originalPrice, price,
               sizes: sizes.length ? sizes : ['All Size'],
               minQty, material, description, checkoutUrl,
               image: finalImage
             };
+            const { error } = await db.from('products').update(toDbProduct(updated)).eq('id', id);
+            if (error) throw error;
+            if (idx !== -1) products[idx] = updated;
+            showToast('Produk berhasil diperbarui di database!');
+          } else {
+            const newItem = {
+              id: 'prd-' + Date.now(),
+              name, category, badge, originalPrice, price,
+              sizes: sizes.length ? sizes : ['All Size'],
+              minQty, material, description, checkoutUrl,
+              image: finalImage,
+              createdAt: Date.now()
+            };
+            const { error } = await db.from('products').insert(toDbProduct(newItem));
+            if (error) throw error;
+            products.unshift(newItem);
+            showToast('Produk baru berhasil disimpan untuk semua pengunjung!');
           }
-          showToast('Produk berhasil diperbarui!');
-        } else {
-          products.unshift({
-            id: 'prd-' + Date.now(),
-            name, category, badge, originalPrice, price,
-            sizes: sizes.length ? sizes : ['All Size'],
-            minQty, material, description, checkoutUrl,
-            image: finalImage,
-            createdAt: Date.now()
-          });
-          showToast('Produk baru berhasil ditambahkan!');
-        }
 
-        saveProducts();
-        closeProductModal();
-        renderProducts();
+          closeProductModal();
+          renderProducts();
+        } catch (err) {
+          console.error(err);
+          showToast('Gagal menyimpan produk ke Supabase.', 'error');
+        }
       });
 
       // ==================== KONFIRMASI HAPUS & RESET ====================
@@ -1200,9 +1288,9 @@
         confirmCallback = null;
       });
 
-      document.getElementById('btnConfirmOk').addEventListener('click', () => {
+      document.getElementById('btnConfirmOk').addEventListener('click', async () => {
         document.getElementById('confirmModal').classList.add('hidden');
-        if (typeof confirmCallback === 'function') confirmCallback();
+        if (typeof confirmCallback === 'function') await confirmCallback();
         confirmCallback = null;
       });
 
@@ -1211,10 +1299,14 @@
         if (!p) return;
         openConfirm(
           'Hapus Produk?',
-          `Yakin ingin menghapus "${p.name}" dari katalog?`,
-          () => {
+          `Yakin ingin menghapus "${p.name}" dari katalog online?`,
+          async () => {
+            const { error } = await db.from('products').delete().eq('id', id);
+            if (error) {
+              showToast('Gagal menghapus produk di Supabase.', 'error');
+              return;
+            }
             products = products.filter((x) => x.id !== id);
-            saveProducts();
             renderProducts();
             showToast('Produk berhasil dihapus.', 'info');
           }
@@ -1224,17 +1316,25 @@
       document.getElementById('btnResetDemo').addEventListener('click', () => {
         openConfirm(
           'Reset ke Data Contoh?',
-          'Semua produk saat ini akan diganti kembali ke 6 produk contoh bawaan.',
-          () => {
-            products = getSeedProducts();
-            saveProducts();
-            renderProducts();
-            showToast('Data dikembalikan ke produk contoh.');
+          'Semua produk saat ini di database akan diganti kembali ke 6 produk contoh bawaan.',
+          async () => {
+            try {
+              await db.from('products').delete().neq('id', '');
+              const seed = getSeedProducts();
+              const { error } = await db.from('products').insert(seed.map(toDbProduct));
+              if (error) throw error;
+              products = seed;
+              renderProducts();
+              showToast('Database dikembalikan ke produk contoh.');
+            } catch (err) {
+              console.error(err);
+              showToast('Gagal mereset data di Supabase.', 'error');
+            }
           }
         );
       });
 
-      // ==================== PENGATURAN TOKO ====================
+      // ==================== PENGATURAN TOKO (SUPABASE) ====================
       document.getElementById('btnStoreSettings').addEventListener('click', () => {
         document.getElementById('setStoreName').value = settings.storeName;
         document.getElementById('setHeroTitle').value = settings.heroTitle;
@@ -1252,9 +1352,9 @@
       document.getElementById('closeSettingsModal').addEventListener('click', closeSettingsModal);
       document.getElementById('btnCancelSettings').addEventListener('click', closeSettingsModal);
 
-      document.getElementById('settingsForm').addEventListener('submit', (e) => {
+      document.getElementById('settingsForm').addEventListener('submit', async (e) => {
         e.preventDefault();
-        settings = {
+        const nextSettings = {
           storeName: document.getElementById('setStoreName').value.trim() || 'DALEMAN.ID',
           heroTitle: document.getElementById('setHeroTitle').value.trim(),
           heroSubtitle: document.getElementById('setHeroSubtitle').value.trim(),
@@ -1262,10 +1362,16 @@
           adminPin: document.getElementById('setAdminPin').value.trim() || '1234',
           requirePin: document.getElementById('setRequirePin').checked
         };
-        saveSettings();
+        const { error } = await db.from('store_settings').upsert(toDbSettings(nextSettings));
+        if (error) {
+          console.error(error);
+          showToast('Gagal menyimpan pengaturan ke Supabase.', 'error');
+          return;
+        }
+        settings = nextSettings;
         applySettingsToUI();
         closeSettingsModal();
-        showToast('Pengaturan toko berhasil disimpan!');
+        showToast('Pengaturan toko tersimpan untuk semua pengunjung!');
       });
 
       // ==================== EXPORT / IMPORT JSON ====================
@@ -1291,26 +1397,34 @@
         const file = e.target.files[0];
         if (!file) return;
         const reader = new FileReader();
-        reader.onload = (ev) => {
+        reader.onload = async (ev) => {
           try {
             const data = JSON.parse(ev.target.result);
+            let importedProducts = [];
             if (Array.isArray(data)) {
-              products = data;
+              importedProducts = data;
             } else if (data && Array.isArray(data.products)) {
-              products = data.products;
+              importedProducts = data.products;
               if (data.settings) {
                 settings = { ...getDefaultSettings(), ...data.settings };
-                saveSettings();
+                await db.from('store_settings').upsert(toDbSettings(settings));
                 applySettingsToUI();
               }
             } else {
               throw new Error('Format JSON tidak valid');
             }
-            saveProducts();
+
+            await db.from('products').delete().neq('id', '');
+            if (importedProducts.length > 0) {
+              const { error } = await db.from('products').insert(importedProducts.map(toDbProduct));
+              if (error) throw error;
+            }
+            products = importedProducts;
             renderProducts();
-            showToast(`Berhasil memuat ${products.length} produk dari backup!`);
+            showToast(`Berhasil mengunggah ${products.length} produk ke Supabase!`);
           } catch (err) {
-            showToast('Gagal membaca file JSON. Pastikan file backup valid.', 'error');
+            console.error(err);
+            showToast('Gagal memuat file JSON ke Supabase.', 'error');
           }
           e.target.value = '';
         };
@@ -1380,7 +1494,6 @@
         window.open(`https://wa.me/${settings.whatsapp}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
       });
 
-      // Tutup modal saat klik area backdrop
       ['detailModal', 'productModal', 'settingsModal', 'pinModal', 'confirmModal'].forEach((id) => {
         const el = document.getElementById(id);
         el.addEventListener('click', (e) => {
@@ -1388,10 +1501,8 @@
         });
       });
 
-      // Init
-      applySettingsToUI();
-      renderCategories();
-      renderProducts();
+      // Jalankan aplikasi
+      initApp();
     })();
   </script>
 </body>
